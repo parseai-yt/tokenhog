@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
@@ -19,19 +20,21 @@ import (
 )
 
 // Relative token prices, the same on every Claude model: input 1, cache
-// write 1.25, cache read 0.1, output 5.
+// write 1.25 for the 5 minute cache and 2 for the 1 hour cache, cache read 0.1,
+// output 5.
 const (
-	wInput  = 1.0
-	wWrite  = 1.25
-	wRead   = 0.1
-	wOutput = 5.0
+	wInput   = 1.0
+	wWrite   = 1.25
+	wWrite1h = 2.0
+	wRead    = 0.1
+	wOutput  = 5.0
 
 	reread   = "rereading context"
 	rebuilds = "cache rebuilds"
 	replies  = "Claude's replies"
 	yourMsgs = "your messages"
 
-	stateVersion = 3
+	stateVersion = 4
 	keepTurns    = 12
 	keepTools    = 12
 	keepCalls    = 8
@@ -43,13 +46,14 @@ const (
 var Structural = map[string]bool{reread: true, rebuilds: true, replies: true, yourMsgs: true}
 
 type Call struct {
-	TS    int64    `json:"ts"`
-	In    int64    `json:"in"`
-	Read  int64    `json:"read"`
-	Write int64    `json:"write"`
-	Out   int64    `json:"out"`
-	TTL1h bool     `json:"ttl1h"`
-	Tools []string `json:"tools"`
+	TS      int64    `json:"ts"`
+	In      int64    `json:"in"`
+	Read    int64    `json:"read"`
+	Write   int64    `json:"write"`
+	Write1h int64    `json:"write1h"`
+	Out     int64    `json:"out"`
+	TTL1h   bool     `json:"ttl1h"`
+	Tools   []string `json:"tools"`
 }
 
 type Tool struct {
@@ -84,6 +88,7 @@ type State struct {
 	Todos   []Todo             `json:"todos"`
 	Turns   []int64            `json:"turns"`
 	Cur     int64              `json:"cur"`
+	Calls1  bool               `json:"calls1"`
 }
 
 func newState(path string) *State {
@@ -143,7 +148,8 @@ func PruneOld(dir string, age time.Duration, now time.Time) error {
 		return err
 	}
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		// .state-* files are saves a crash left half done
+		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".state-")) {
 			continue
 		}
 		info, err := e.Info()
@@ -203,26 +209,28 @@ func (s *State) Advance(path string) error {
 	if _, err := f.Seek(s.Offset, io.SeekStart); err != nil {
 		return err
 	}
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return err
+	// Read line by line so a long session never sits in memory whole.
+	r := bufio.NewReaderSize(f, 64<<10)
+	for {
+		line, err := r.ReadBytes('\n')
+		if err == io.EOF {
+			return nil // what is left is a half written line, read it next time
+		}
+		if err != nil {
+			return err
+		}
+		s.line(line[:len(line)-1])
+		s.Offset += int64(len(line))
 	}
-	end := bytes.LastIndexByte(data, '\n')
-	if end < 0 {
-		return nil // only a half written line so far
-	}
-	for _, line := range bytes.Split(data[:end], []byte{'\n'}) {
-		s.line(line)
-	}
-	s.Offset += int64(end + 1)
-	return nil
 }
 
 type entry struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
+	APIError  bool   `json:"isApiErrorMessage"`
 	Message   struct {
 		ID      string          `json:"id"`
+		Model   string          `json:"model"`
 		Usage   *usage          `json:"usage"`
 		Content json.RawMessage `json:"content"`
 	} `json:"message"`
@@ -261,10 +269,13 @@ func (s *State) line(raw []byte) {
 	}
 	switch e.Type {
 	case "assistant":
+		if e.APIError || e.Message.Model == "<synthetic>" {
+			return // Claude Code writes failed requests as messages with no real usage
+		}
 		id := e.Message.ID
 		if u := e.Message.Usage; u != nil && id != s.OpenID && !contains(s.Seen, id) {
 			s.finalize()
-			s.Open = &Call{TS: ts, In: u.Input, Read: u.CacheRead, Write: u.CacheWrite, Out: u.Output, TTL1h: u.CacheCreation.OneHour > 0}
+			s.Open = &Call{TS: ts, In: u.Input, Read: u.CacheRead, Write: u.CacheWrite, Write1h: min(u.CacheCreation.OneHour, u.CacheWrite), Out: u.Output, TTL1h: u.CacheCreation.OneHour > 0}
 			s.OpenID = id
 			s.Seen = tail(append(s.Seen, id), keepSeen)
 		}
@@ -331,7 +342,8 @@ func (s *State) finalize() {
 		return
 	}
 	c := *s.Open
-	charge(s.Units, c, s.Feeding)
+	charge(s.Units, c, s.Feeding, s.Calls1)
+	s.Calls1 = true
 	if len(c.Tools) > 0 {
 		s.Feeding = append([]string(nil), c.Tools...)
 	}
@@ -340,10 +352,16 @@ func (s *State) finalize() {
 	s.Open = nil
 }
 
-func charge(units map[string]float64, c Call, feeding []string) {
+// Rebuilt reports whether a call wrote the cache again from scratch. The first
+// call of a session always writes it, so it only counts after an earlier call.
+func Rebuilt(c Call, earlier bool) bool {
+	return earlier && c.Write > 20_000 && c.Write > c.Read
+}
+
+func charge(units map[string]float64, c Call, feeding []string, earlier bool) {
 	units[reread] += float64(c.Read) * wRead
-	fresh := float64(c.In)*wInput + float64(c.Write)*wWrite
-	if c.Write > 20_000 && c.Write > c.Read {
+	fresh := float64(c.In)*wInput + float64(c.Write-c.Write1h)*wWrite + float64(c.Write1h)*wWrite1h
+	if Rebuilt(c, earlier) {
 		units[rebuilds] += fresh
 	} else {
 		if len(feeding) == 0 {
@@ -405,7 +423,7 @@ func (s *State) Hogs() []Hog {
 		units[k] = v
 	}
 	if s.Open != nil {
-		charge(units, *s.Open, s.Feeding)
+		charge(units, *s.Open, s.Feeding, s.Calls1)
 	}
 	var total float64
 	for _, v := range units {

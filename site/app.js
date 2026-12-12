@@ -12,7 +12,11 @@
     try {
       const merged = { ...C.defaults, ...P.readCode(fromHash[1]) };
       delete merged.keep;
-      if (C.themes[merged.theme] && C.styles[merged.style] && C.bars[merged.bar] &&
+      const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+      if (Object.hasOwn(C.themes, merged.theme) && Object.hasOwn(C.styles, merged.style) && Object.hasOwn(C.bars, merged.bar) &&
+          ["auto", "truecolor", "256"].includes(merged.color) && typeof merged.shimmer === "boolean" &&
+          int(merged.bar_cells, 3, 20) && int(merged.warn_at, 1, 99) && int(merged.alert_at, merged.warn_at + 1, 100) &&
+          Array.isArray(merged.parts) && new Set(merged.parts).size === merged.parts.length &&
           merged.parts.every((p) => C.parts.some((x) => x.id === p))) cfg = merged;
     } catch (err) {
       console.warn("tokenhog: the settings in this link could not be read, showing the defaults", err);
@@ -480,7 +484,7 @@
       `in my Claude Code settings.json, keeping the rest of that file. Show me what it printed.`;
   }
   const OUT = [
-    ["dim", "Downloading tokenhog (0.1.0, darwin/arm64)"],
+    ["dim", "Downloading tokenhog (latest, darwin/arm64), usually a few seconds"],
     ["line"],
     ["k", "  <b>Installed</b>   ~/.local/bin/tokenhog"],
     ["k", "  <b>Settings</b>    ~/.config/tokenhog/config.json"],

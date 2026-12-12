@@ -117,8 +117,20 @@ func statusLine(r io.Reader, w io.Writer) {
 		kept = make(chan keptLine, 1)
 		go func() { kept <- runKept(cfg.Keep, raw) }()
 	}
+	// When tokenhog itself fails, the user's own line still shows above the error.
+	printKept := func() {
+		if kept == nil {
+			return
+		}
+		k := <-kept
+		kept = nil
+		if k.out != "" {
+			fmt.Fprintln(w, k.out)
+		}
+	}
 	var in engine.Input
 	if err := json.Unmarshal(raw, &in); err != nil {
+		printKept()
 		fmt.Fprintf(w, "tokenhog: could not read Claude Code's input: %v\n", err)
 		return
 	}
@@ -133,6 +145,7 @@ func statusLine(r io.Reader, w io.Writer) {
 		case errors.Is(err, fs.ErrNotExist):
 			// a brand new session has no transcript file yet
 		default:
+			printKept()
 			fmt.Fprintf(w, "tokenhog: could not read the session: %v\n", err)
 			return
 		}
@@ -181,6 +194,9 @@ func runKept(command string, input []byte) keptLine {
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
+	killGroup(cmd)
+	// a child that keeps the output open must not hold the line past the timeout
+	cmd.WaitDelay = 300 * time.Millisecond
 	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
@@ -256,12 +272,24 @@ func saveConfig(cfg catalog.Config) (string, error) {
 }
 
 // writeFile replaces path in one step, so a reader never sees half a file.
+// A symlinked path, such as a settings.json kept in a dotfiles repo, is
+// written through to the file it points at and stays a link.
 func writeFile(path string, data []byte, mode fs.FileMode) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tokenhog-*")
 	if err != nil {
 		return err
 	}
 	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		os.Remove(tmp.Name())
 		return err
@@ -334,25 +362,6 @@ func install(code string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if self, err = filepath.EvalSymlinks(self); err != nil {
-		return err
-	}
-	if self != target {
-		b, err := os.ReadFile(self)
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := writeFile(target, b, 0o755); err != nil {
-			return err
-		}
-	}
 	dir, err := claudeDir()
 	if err != nil {
 		return err
@@ -363,14 +372,14 @@ func install(code string, replace bool) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	quoted, _ := json.Marshal(target) // a string always marshals
+	quoted, _ := json.Marshal(shellQuote(target)) // a string always marshals
 	cmd := []byte(`{"type": "command", "command": ` + string(quoted) + `, "padding": 0}`)
 	out, prev, err := engine.SetKey(doc, "statusLine", cmd)
 	if err != nil {
 		return fmt.Errorf("%s: %w. Nothing was changed", settings, err)
 	}
-	ours := prev != nil && strings.Contains(string(prev), "tokenhog")
-	if prev != nil && !ours {
+	theirs := prev != nil && !runsTokenhog(prev, target)
+	if theirs {
 		var old struct {
 			Command string `json:"command"`
 		}
@@ -381,16 +390,27 @@ func install(code string, replace bool) error {
 	if replace {
 		cfg.Keep = ""
 	}
-	cfgPath, err := saveConfig(cfg)
-	if err != nil {
-		return err
-	}
 	cdir, err := configDir()
 	if err != nil {
 		return err
 	}
-	if prev != nil && !strings.Contains(string(prev), "tokenhog") {
-		if err := writeFile(filepath.Join(cdir, "previous-statusline.json"), prev, 0o644); err != nil {
+
+	if err := copySelf(target); err != nil {
+		return err
+	}
+	cfgPath, err := saveConfig(cfg)
+	if err != nil {
+		return err
+	}
+	prevPath := filepath.Join(cdir, "previous-statusline.json")
+	switch {
+	case theirs:
+		if err := writeFile(prevPath, prev, 0o644); err != nil {
+			return err
+		}
+	case prev == nil:
+		// nothing to put back later, so an older saved line must not come back either
+		if err := os.Remove(prevPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
@@ -409,6 +429,9 @@ func install(code string, replace bool) error {
 	if info, err := os.Stat(settings); err == nil {
 		mode = info.Mode().Perm()
 	}
+	if err := unchanged(settings, doc, existed); err != nil {
+		return err
+	}
 	if err := writeFile(settings, out, mode); err != nil {
 		return err
 	}
@@ -424,6 +447,74 @@ func install(code string, replace bool) error {
 	return nil
 }
 
+// unchanged checks settings.json still holds what was read, so an edit made
+// meanwhile, by Claude Code or by hand, is never overwritten.
+func unchanged(settings string, read []byte, existed bool) error {
+	now, err := os.ReadFile(settings)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && !existed:
+		return nil
+	case err != nil:
+		return err
+	case !existed || !bytes.Equal(now, read):
+		return fmt.Errorf("%s changed while tokenhog was editing it. Nothing was changed there, run the command again", settings)
+	}
+	return nil
+}
+
+// copySelf puts this program at target, unless it already runs from there.
+func copySelf(target string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return err
+	}
+	if real, err := filepath.EvalSymlinks(target); err == nil && real == self {
+		return nil
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	return writeFile(target, b, 0o755)
+}
+
+// shellQuote quotes a path for the shell Claude Code runs the command in,
+// only when it needs it, so the usual path stays readable.
+func shellQuote(path string) string {
+	if !strings.ContainsAny(path, " \t'\"$`\\&;|<>()*?[]#~!{}") {
+		return path
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+// runsTokenhog reports whether a statusLine value runs this program: the
+// installed copy, or any program named tokenhog. A wrapper script that only
+// mentions tokenhog in its name is someone's own line, not ours.
+func runsTokenhog(raw json.RawMessage, target string) bool {
+	var v struct {
+		Command string `json:"command"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return false
+	}
+	cmd := strings.TrimSpace(v.Command)
+	if strings.Trim(cmd, `"'`) == target {
+		return true // install writes the bare path, which may contain spaces
+	}
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return false
+	}
+	base := filepath.Base(strings.Trim(fields[0], `"'`))
+	return base == "tokenhog" || base == "tokenhog.exe"
+}
+
 func uninstall() error {
 	dir, err := claudeDir()
 	if err != nil {
@@ -433,6 +524,21 @@ func uninstall() error {
 	doc, err := os.ReadFile(settings)
 	if err != nil {
 		return err
+	}
+	target, err := installTarget()
+	if err != nil {
+		return err
+	}
+	current, err := engine.GetKey(doc, "statusLine")
+	if err != nil {
+		return fmt.Errorf("%s: %w. Nothing was changed", settings, err)
+	}
+	if current == nil {
+		fmt.Printf("Claude Code has no status line set in %s, so there was nothing to undo.\n", settings)
+		return nil
+	}
+	if !runsTokenhog(current, target) {
+		return fmt.Errorf("Claude Code's status line in %s is now %s, not tokenhog. Nothing was changed", settings, bytes.TrimSpace(current))
 	}
 	cdir, err := configDir()
 	if err != nil {
@@ -454,11 +560,24 @@ func uninstall() error {
 	if err != nil {
 		return err
 	}
+	if err := unchanged(settings, doc, true); err != nil {
+		return err
+	}
 	if err := writeFile(settings, out, info.Mode().Perm()); err != nil {
 		return err
 	}
-	target, _ := installTarget()
-	fmt.Printf("Claude Code no longer runs tokenhog (%s).\nTo remove it completely, delete %s and %s\n", settings, target, cdir)
+	if err := os.Remove(prevPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if prev != nil {
+		fmt.Printf("Claude Code runs your previous status line again (%s).\n", settings)
+	} else {
+		fmt.Printf("Claude Code no longer runs tokenhog (%s).\n", settings)
+	}
+	fmt.Printf("To remove it completely, delete %s and %s\n", target, cdir)
+	if _, err := os.Stat(settings + ".before-tokenhog"); err == nil {
+		fmt.Printf("%s.before-tokenhog is a copy of your settings from before the first install. Delete it when you no longer need it.\n", settings)
+	}
 	return nil
 }
 
@@ -600,27 +719,27 @@ func top(path string) error {
 	return nil
 }
 
+// latestTranscript finds the newest session in root. Sessions sit one level
+// down, in projects/<project>/<session>.jsonl. Deeper files, such as a
+// subagent's own transcript, are not sessions.
 func latestTranscript(root string) (string, error) {
-	var best string
-	var bestTime time.Time
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		if info.ModTime().After(bestTime) {
-			best, bestTime = path, info.ModTime()
-		}
-		return nil
-	})
+	paths, err := filepath.Glob(filepath.Join(root, "*", "*.jsonl"))
 	if err != nil {
 		return "", err
+	}
+	var best string
+	var bestTime time.Time
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // removed since the listing
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode().IsRegular() && info.ModTime().After(bestTime) {
+			best, bestTime = path, info.ModTime()
+		}
 	}
 	if best == "" {
 		return "", fmt.Errorf("no Claude Code sessions under %s", root)

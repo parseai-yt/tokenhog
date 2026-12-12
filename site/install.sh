@@ -9,7 +9,9 @@
 #
 # Optional:
 #   TOKENHOG_VERSION      a version such as 0.1.0. Default: the newest.
+#   TOKENHOG_INSTALL_DIR  where the program goes. Default: ~/.local/bin.
 #   TOKENHOG_RELEASE_URL  a folder holding the release files, instead of GitHub.
+#                         For testing a build, so it allows plain http.
 set -eu
 
 main() {
@@ -38,7 +40,10 @@ if [ "$os" = darwin ] && [ "$arch" = amd64 ] && [ "$(sysctl -n hw.optional.arm64
 fi
 
 archive=tokenhog_${os}_${arch}.tar.gz
-tmp=$(mktemp -d)
+dest=${TOKENHOG_INSTALL_DIR:-$HOME/.local/bin}
+mkdir -p "$dest" || fail "could not create $dest"
+# Download next to where the program goes: /tmp may not allow running programs.
+tmp=$(mktemp -d "$dest/.tokenhog-download.XXXXXX") || fail "could not write to $dest"
 trap 'rm -rf "$tmp"' EXIT
 
 fetch() {
@@ -52,26 +57,29 @@ fetch() {
 }
 
 command -v curl >/dev/null 2>&1 || fail "curl is needed"
-printf 'Downloading tokenhog (%s, %s/%s)\n' "$version" "$os" "$arch"
+if command -v sha256sum >/dev/null 2>&1; then
+	sha() { sha256sum "$1" | awk '{ print $1 }'; }
+elif command -v shasum >/dev/null 2>&1; then
+	sha() { shasum -a 256 "$1" | awk '{ print $1 }'; }
+else
+	fail "sha256sum or shasum is needed to check the download"
+fi
+printf 'Downloading tokenhog (%s, %s/%s), usually a few seconds\n' "$version" "$os" "$arch"
 fetch "$archive" || fail "could not download $archive"
 fetch checksums.txt || fail "could not download checksums.txt"
 
 want=$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1 }' "$tmp/checksums.txt")
 [ -n "$want" ] || fail "checksums.txt has no line for $archive"
-if command -v sha256sum >/dev/null 2>&1; then
-	got=$(sha256sum "$tmp/$archive" | awk '{ print $1 }')
-else
-	got=$(shasum -a 256 "$tmp/$archive" | awk '{ print $1 }')
-fi
+got=$(sha "$tmp/$archive")
 [ "$got" = "$want" ] || fail "the download does not match its checksum, so it was not installed"
 
 tar -xzf "$tmp/$archive" -C "$tmp" tokenhog
 chmod 755 "$tmp/tokenhog"
-"$tmp/tokenhog" install "$@"
+TOKENHOG_INSTALL_DIR=$dest "$tmp/tokenhog" install "$@"
 
 case ":$PATH:" in
-*":$HOME/.local/bin:"*) ;;
-*) printf '\n  To run tokenhog commands yourself, add ~/.local/bin to your PATH:\n    export PATH="$HOME/.local/bin:$PATH"\n' ;;
+*":$dest:"*) ;;
+*) printf '\n  To run tokenhog commands yourself, add %s to your PATH:\n    export PATH="%s:$PATH"\n' "$dest" "$dest" ;;
 esac
 }
 

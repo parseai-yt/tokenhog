@@ -222,9 +222,9 @@ func problems(v View, st *State, calls []Call, recache int64, cfg catalog.Config
 	if c := v.Cache; c != nil && c.Warm && float64(c.Left) < 0.3*float64(c.TTL) {
 		add("warn", "⏳ cache cold in %s", Ago(c.Left))
 	}
-	if n := len(calls); n > 0 {
+	if n := len(calls); n > 1 {
 		last := calls[n-1]
-		if last.Write > 20_000 && last.Write > last.Read {
+		if Rebuilt(last, true) {
 			add("warn", "↻ cache rebuilt +%s", Short(last.Write))
 		}
 	}

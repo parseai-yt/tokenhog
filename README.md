@@ -49,7 +49,9 @@ Your choices travel with the command.
 - One program in `~/.local/bin`, checked against the release checksum before it runs.
 - Edits only the `statusLine` key of `~/.claude/settings.json`, and backs that file up first.
 - **Already have a status line?** It stays as the first row, with TokenHog below it. `tokenhog install --replace` shows only TokenHog.
-- `tokenhog uninstall` puts back exactly what you had.
+- `tokenhog uninstall` puts back exactly what you had. If you changed your status line since installing, it leaves your change alone.
+- A symlinked `settings.json`, such as one kept in a dotfiles repo, stays a link.
+- The first install also keeps a full copy of your settings as `settings.json.before-tokenhog`.
 
 ## What it shows
 
@@ -132,15 +134,17 @@ Not yet.
 | `site/` | The website. `render.js` is a port of the Go renderer |
 | `scripts/build-site.sh` | Copy the catalog into the site after editing it |
 | `scripts/parity.sh` | Check the website draws exactly what the program draws |
+| `scripts/install-check.sh [SHELL]` | Run the installer and uninstall in a throwaway home |
+| `scripts/site-check.mjs` | Open the website in headless Chrome and check what a visitor sees |
 | `scripts/demo.tape` | Record `docs/demo.gif` with [vhs](https://github.com/charmbracelet/vhs) |
 | `scripts/build-release.sh VERSION` | Build release archives and checksums into `dist/` |
 
 ```sh
-gofmt -l . && go vet ./... && go test -race -count=1 ./... && sh scripts/parity.sh
+gofmt -l . && go vet ./... && go test -race -count=1 ./... && sh scripts/parity.sh && sh scripts/install-check.sh && node scripts/site-check.mjs
 ```
 
-Pushing a tag such as `v0.1.0` builds and publishes a release.
-Pushing to `main` publishes `site/` to GitHub Pages.
+Pushing a tag such as `v0.1.0` runs every check, publishes the release, then publishes `site/` to GitHub Pages.
+The website only changes with a release, so it never offers a theme or part the released program does not have.
 
 Ideas and bugs: [open an issue](https://github.com/parseai-yt/tokenhog/issues/new).
 

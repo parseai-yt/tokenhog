@@ -402,3 +402,116 @@ func TestBranch(t *testing.T) {
 		t.Fatalf("Branch outside a repo = %q", got)
 	}
 }
+
+func advance(t *testing.T, lines []string) *State {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := newState(path)
+	if err := st.Advance(path); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestOneHourCacheWritesCostMore(t *testing.T) {
+	short := Call{Write: 1000}
+	long := Call{Write: 1000, Write1h: 1000}
+	a, b := map[string]float64{}, map[string]float64{}
+	charge(a, short, []string{"x"}, true)
+	charge(b, long, []string{"x"}, true)
+	if a["x"] != 1250 || b["x"] != 2000 {
+		t.Fatalf("5m write charged %v, 1h write charged %v, want 1250 and 2000", a["x"], b["x"])
+	}
+}
+
+func TestFirstCallIsNotARebuild(t *testing.T) {
+	f := &fx{ts: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)}
+	f.you("hello")
+	f.call(3, 21000, 46000, 50)
+	st := advance(t, f.lines)
+	v := Build(Input{}, st, f.ts.Add(time.Second), cfg(), "")
+	for _, p := range v.Problems {
+		if strings.Contains(p.Text, "cache rebuilt") {
+			t.Fatalf("a session's first call was reported as %q", p.Text)
+		}
+	}
+	for _, h := range st.Hogs() {
+		if h.Label == rebuilds {
+			t.Fatalf("a session's first call was charged to %q", rebuilds)
+		}
+	}
+	f.result("none", false)
+	f.call(3, 10000, 60000, 50)
+	st = advance(t, f.lines)
+	v = Build(Input{}, st, f.ts.Add(time.Second), cfg(), "")
+	found := false
+	for _, p := range v.Problems {
+		found = found || strings.Contains(p.Text, "cache rebuilt")
+	}
+	if !found {
+		t.Fatal("a later call that rewrote the cache was not reported")
+	}
+}
+
+func TestAPIErrorEntriesAreNotCalls(t *testing.T) {
+	f := &fx{ts: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)}
+	f.you("hello")
+	for _, synthetic := range []map[string]any{
+		{"type": "assistant", "timestamp": f.at(), "isApiErrorMessage": true, "message": map[string]any{"id": "e1", "model": "<synthetic>", "usage": map[string]any{"input_tokens": 0}, "content": []any{}}},
+		{"type": "assistant", "timestamp": f.at(), "message": map[string]any{"id": "e2", "model": "<synthetic>", "usage": map[string]any{"input_tokens": 0}, "content": []any{}}},
+	} {
+		b, _ := json.Marshal(synthetic)
+		f.lines = append(f.lines, string(b))
+	}
+	f.call(3, 0, 5000, 50)
+	st := advance(t, f.lines)
+	if n := len(st.Calls()); n != 1 {
+		t.Fatalf("calls = %d, want 1: failed requests are not model calls", n)
+	}
+}
+
+func TestLongLinesAndHalfLines(t *testing.T) {
+	f := &fx{ts: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)}
+	f.you(strings.Repeat("x", 300_000))
+	f.call(3, 0, 5000, 50)
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	all := strings.Join(f.lines, "\n") + "\n"
+	half := `{"type":"assistant","message":{"id":"m9"`
+	os.WriteFile(path, []byte(all+half), 0o644)
+	st := newState(path)
+	if err := st.Advance(path); err != nil {
+		t.Fatal(err)
+	}
+	if st.Offset != int64(len(all)) || len(st.Calls()) != 1 {
+		t.Fatalf("offset %d calls %d, want %d and 1: a half written line waits for the next read", st.Offset, len(st.Calls()), len(all))
+	}
+}
+
+func TestGetKeyAndSetKeyUseTheLastCopy(t *testing.T) {
+	doc := []byte(`{"statusLine": {"command": "a"}, "x": 1, "statusLine": {"command": "b"}}`)
+	got, err := GetKey(doc, "statusLine")
+	if err != nil || string(got) != `{"command": "b"}` {
+		t.Fatalf("GetKey = %s, %v", got, err)
+	}
+	out, prev, err := SetKey(doc, "statusLine", []byte(`{"command": "c"}`))
+	if err != nil || string(prev) != `{"command": "b"}` {
+		t.Fatalf("SetKey previous = %s, %v", prev, err)
+	}
+	if want := `{"statusLine": {"command": "a"}, "x": 1, "statusLine": {"command": "c"}}`; string(out) != want {
+		t.Fatalf("SetKey wrote %s, want %s", out, want)
+	}
+	if got, err := GetKey([]byte(`{"x": 1}`), "statusLine"); got != nil || err != nil {
+		t.Fatalf("missing key = %s, %v", got, err)
+	}
+}
+
+func TestWidthCountsWideCharacters(t *testing.T) {
+	for s, want := range map[string]int{"⏳ 8m": 5, "🔥 x": 4, "✖ 2": 3, "修复测试": 8, "a\x1b[31mb\x1b[0m": 2} {
+		if got := Width(s); got != want {
+			t.Errorf("Width(%q) = %d, want %d", s, got, want)
+		}
+	}
+}
