@@ -22,7 +22,7 @@ writeFileSync(page, html.replace(/(<script src="app\.js[^"]*"><\/script>)/, '$1<
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const port = 9300 + Math.floor(Math.random() * 600);
-const chrome = spawn(chromePath, ["--headless=new", "--no-sandbox", `--remote-debugging-port=${port}`, `--user-data-dir=${join(work, ".profile")}`, "about:blank"], { stdio: "ignore" });
+const chrome = spawn(chromePath, ["--headless=new", "--no-sandbox", `--remote-debugging-port=${port}`, `--user-data-dir=${join(work, ".profile")}`, "about:blank"], { stdio: "ignore", detached: true });
 
 async function connect() {
   for (let i = 0; i < 100; i++) {
@@ -67,8 +67,13 @@ try {
   ws.close();
 } finally {
   const exited = new Promise((r) => chrome.once("exit", r));
-  chrome.kill();
-  await exited; // Chrome writes its profile until it has gone
-  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  process.kill(-chrome.pid, "SIGKILL"); // the whole group: Chrome's helpers write the profile too
+  await exited;
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (err) {
+    // the checks themselves are done, so a leftover temp folder only gets a warning
+    console.warn(`could not remove ${work}: ${err.message}`);
+  }
 }
 process.exit(failed ? 1 : 0);
