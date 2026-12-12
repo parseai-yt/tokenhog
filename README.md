@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="docs/logo.svg" alt="" width="84">
+<img src="docs/logo.svg" alt="" width="72">
 
 # TokenHog
 
-**Your Claude Code status line should tell you what is going on.**
+**See what is eating your Claude Code limits, as it happens.**
 
-See what each message costs and how much room is left, and get warned the moment Claude starts burning tokens.
+A status line for Claude Code that shows what each message costs, how much of your 5-hour and weekly limit is left, and which step is the most expensive.
 
 [![ci](https://github.com/parseai-yt/tokenhog/actions/workflows/ci.yml/badge.svg)](https://github.com/parseai-yt/tokenhog/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/parseai-yt/tokenhog)](https://github.com/parseai-yt/tokenhog/releases)
@@ -14,19 +14,27 @@ See what each message costs and how much room is left, and get warned the moment
 
 [Website](https://parseai-yt.github.io/tokenhog/) · [Install](#install) · [What it shows](#what-it-shows) · [Warnings](#warnings)
 
-<img src="docs/demo.gif" alt="TokenHog through a Claude Code session: a flaky test, a loop, a fix, a coffee break, a cold cache" width="100%">
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
+  <img src="docs/hero-light.png" alt="Claude Code with TokenHog: the line under the prompt shows context used, the 5-hour limit, cost per message, the current task and the most expensive step" width="100%">
+</picture>
 
 </div>
 
-## Why
+## Why TokenHog
+
+- **One quiet line, not a dashboard.** It says nothing when all is well and speaks up when something is not.
+- **Finds the expensive step.** Shows which tool call is using the most of your session, like `🔥 Bash npm test payments 21%`.
+- **Warns before it costs.** Cost per message, loops and a cold cache, all on by default.
+- **Set up in a minute.** Pick a theme and parts [on the website](https://parseai-yt.github.io/tokenhog/), copy one command. `tokenhog uninstall` puts your old line back.
 
 You find out too late that a session went wrong.
 Claude reruns the same failing test five times.
 You come back from lunch and your next message quietly rewrites a 150k-token cache.
 Context fills up and compaction lands in the middle of the work.
-
 TokenHog puts all of that in the one line under your prompt, while it happens.
-When everything is fine, it stays quiet.
 
 ## Install
 
@@ -51,11 +59,17 @@ Your choices travel with the command.
 | `5h ▰▰▰▱▱▱▱▱ 41%` | How much of my 5-hour limit is left, and when does it reset? |
 | `per msg ▃▂▃▂█ 612k` | How many tokens did each of my messages send? Calm below your average, yellow above it, red for the biggest. |
 | `◐ Reproducing the failure ▱▱▱ 0/3` | What is Claude doing, and how far through its to-do list is it? |
-| `🔥 Bash npm test payments 24%` | What has cost the most this session? |
+| `🔥 Bash npm test payments 24%` | Which step is the most expensive this session? |
 | `🔁 Bash looping ×4` | Is something wasting tokens right now? |
 
 Also available: cache timer, model, 7-day limit, session cost, git branch.
 When the line is wider than your terminal, the least important parts drop first.
+
+### In a real session
+
+A flaky test, a loop, a fix, a coffee break and a cold cache, as the line shows them:
+
+<img src="docs/demo.gif" alt="TokenHog through a Claude Code session: a flaky test, a loop, a fix, a coffee break, a cold cache" width="100%">
 
 ## Warnings
 
@@ -92,7 +106,7 @@ Tasks, tools, errors and costs come from the session transcript, which TokenHog 
 The first refresh of a long session reads it once, about 140 ms for 15 MB.
 Every later refresh reads only the new lines, about 5 ms.
 
-"Biggest cost" weighs each call by Claude's relative prices (output 5, cache write 1.25, input 1, cache read 0.1) and charges a tool for the tokens its result added to the next call.
+"Most expensive step" weighs each call by Claude's relative prices (output 5, cache write 1.25, input 1, cache read 0.1) and charges a tool for the tokens its result added to the next call.
 It is an estimate for spotting the expensive step, not a bill.
 
 ## FAQ
@@ -129,7 +143,6 @@ Pushing a tag such as `v0.1.0` builds and publishes a release.
 Pushing to `main` publishes `site/` to GitHub Pages.
 
 Ideas and bugs: [open an issue](https://github.com/parseai-yt/tokenhog/issues/new).
-There is also an idea box at the bottom of the website.
 
 ## License
 

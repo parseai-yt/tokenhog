@@ -28,7 +28,7 @@ window.CATALOG = {
   {
    "id": "hog",
    "group": "waste",
-   "name": "Biggest cost",
+   "name": "Most expensive step",
    "about": "The file, command or tool that has cost the most this session"
   },
   {
