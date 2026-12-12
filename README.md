@@ -21,6 +21,12 @@ A status line for Claude Code that shows what each message costs, how much of yo
   <img src="docs/hero-light.png" alt="Claude Code with TokenHog: the line under the prompt shows context used, the 5-hour limit, cost per message, the current task and the most expensive step" width="100%">
 </picture>
 
+```sh
+curl -fsSL https://parseai-yt.github.io/tokenhog/install.sh | sh
+```
+
+Free and open source. Runs locally, sends nothing anywhere. `tokenhog uninstall` puts your old line back.
+
 </div>
 
 ## Why TokenHog
@@ -47,7 +53,7 @@ Your choices travel with the command.
 
 - macOS and Linux, Intel and Apple silicon.
 - One program in `~/.local/bin`, checked against the release checksum before it runs.
-- Edits only the `statusLine` key of `~/.claude/settings.json`, and backs that file up first.
+- Edits only the `statusLine` key of `~/.claude/settings.json` (or the one in `$CLAUDE_CONFIG_DIR`), and backs that file up first.
 - **Already have a status line?** It stays as the first row, with TokenHog below it. `tokenhog install --replace` shows only TokenHog.
 - `tokenhog uninstall` puts back exactly what you had. If you changed your status line since installing, it leaves your change alone.
 - A symlinked `settings.json`, such as one kept in a dotfiles repo, stays a link.
