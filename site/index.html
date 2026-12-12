@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TokenHog: a live status line for Claude Code that shows your limits</title>
+<meta name="description" content="TokenHog is a status line for Claude Code. See what costs the most, how much of your 5-hour and weekly limit is left, what each message costs and how full your context is. Free, local, open source.">
+<link rel="canonical" href="https://parseai-yt.github.io/tokenhog/">
+<meta property="og:title" content="TokenHog: know your Claude Code limits before you hit them">
+<meta property="og:description" content="A status line for Claude Code that shows what each message costs and warns you when Claude loops, your cache goes cold or compaction is near.">
+<meta property="og:url" content="https://parseai-yt.github.io/tokenhog/">
+<meta property="og:image" content="https://parseai-yt.github.io/tokenhog/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2316181d'/%3E%3Crect x='6' y='17' width='3.4' height='8' rx='1' fill='%2336f9f6'/%3E%3Crect x='11.2' y='20' width='3.4' height='5' rx='1' fill='%2336f9f6'/%3E%3Crect x='16.4' y='15' width='3.4' height='10' rx='1' fill='%23fede5d'/%3E%3Crect x='21.6' y='7' width='3.4' height='18' rx='1' fill='%23fe4450'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css?v=1">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "TokenHog",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux",
+  "description": "A status line for Claude Code that shows what each message costs, context and limit usage, and warns about loops, a cold prompt cache and coming compaction.",
+  "url": "https://parseai-yt.github.io/tokenhog/",
+  "downloadUrl": "https://github.com/parseai-yt/tokenhog/releases",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top wrap">
+  <a class="brand" href="#" aria-label="TokenHog home">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#16181d"/><rect class="m1" x="6" y="17" width="3.4" height="8" rx="1"/><rect class="m2" x="11.2" y="20" width="3.4" height="5" rx="1"/><rect class="m3" x="16.4" y="15" width="3.4" height="10" rx="1"/><rect class="m4" x="21.6" y="7" width="3.4" height="18" rx="1"/></svg>
+    TokenHog <span class="for"><span class="spark" aria-hidden="true">✻</span>for Claude Code</span>
+  </a>
+  <nav aria-label="Main">
+    <a class="star" id="star" href="https://github.com/parseai-yt/tokenhog" aria-label="Star TokenHog on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .25a.75.75 0 0 1 .67.42l1.88 3.81 4.2.61a.75.75 0 0 1 .42 1.28l-3.04 2.96.72 4.19a.75.75 0 0 1-1.09.79L8 12.33l-3.76 1.98a.75.75 0 0 1-1.09-.79l.72-4.19L.83 6.37a.75.75 0 0 1 .42-1.28l4.2-.61L7.33.67A.75.75 0 0 1 8 .25Z"/></svg>Star<span class="count" id="star-count" hidden></span></a>
+    <a href="#make">Themes</a>
+    <button class="mode" id="mode" type="button" aria-label="Switch page colours"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sun" d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"/><path class="moon" d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></svg></button>
+    <a class="btn small" href="#install">Install</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero wrap" id="hero" aria-labelledby="hero-h">
+    <svg class="pulse-bg" id="pulse-bg" aria-hidden="true"><defs><linearGradient id="pulse-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100%" y2="0"></linearGradient></defs><path class="p-base"/><path class="p-run"/></svg>
+    <h1 id="hero-h"><span class="h1a">See <span class="uw" id="hero-word">your usage</span></span> <span class="h1b">in Claude Code, as it happens.</span></h1>
+    <p class="lede">Upgrade your Claude Code with a pro status line.</p>
+    <figure class="shot" id="shot">
+      <span class="pl-tag" id="pl-tag">TokenHog adds this line</span>
+      <svg class="tag-arrow" id="tag-arrow" aria-hidden="true"><path class="shaft"/><path class="head"/></svg>
+      <div class="term shot-term">
+        <div class="term-bar"><i></i><i></i><i></i><span>claude · demo session</span></div>
+        <div class="term-body">
+          <div class="t-log"><div class="t-tool">Bash(npm test payments)</div><div class="t-res ok">42 passed</div></div>
+          <div class="t-input">&gt; </div>
+          <div class="pl-frame"><div class="status" id="shot-line"></div></div>
+          <div class="t-hint shot-hint"><b>▸▸ auto mode on</b> · <i>1 shell</i></div>
+        </div>
+      </div>
+      <div class="callouts" id="callouts" aria-hidden="true"></div>
+      <figcaption>
+        <ul class="legend" id="legend">
+          <li><b>context</b> how full the context is</li>
+          <li><b>5h</b> how much of your 5-hour limit is used</li>
+          <li><b>7d</b> how much of your weekly limit is used</li>
+          <li><b>per msg</b> what each message cost</li>
+          <li><b>🔥</b> the most expensive step</li>
+        </ul>
+      </figcaption>
+    </figure>
+    <div class="get">
+      <code class="cmd" id="hero-cmd"></code>
+      <button class="btn copy" data-copy="hero-cmd" type="button">Copy</button>
+    </div>
+    <p class="note-line">Free and open source. Runs locally. <code>tokenhog uninstall</code> puts your old line back.</p>
+  </section>
+
+
+  <section class="why wrap" aria-label="Why TokenHog">
+    <ul class="why-list">
+      <li><b>One quiet line</b><span>Not a dashboard. It says nothing when all is well and speaks up when something isn't.</span></li>
+      <li><b>Finds the expensive step</b><span>Shows which tool call is using the most of your session, like <code>🔥 Bash npm test 21%</code>.</span></li>
+      <li><b>Warns before it costs</b><span>Cost per message, loops and a cold cache, all on by default.</span></li>
+      <li><b>Set up in a minute</b><span>Pick a theme and parts here, copy one command. <code>tokenhog uninstall</code> puts your old line back.</span></li>
+    </ul>
+  </section>
+
+  <section class="watch wrap" id="watch" aria-labelledby="hero-title">
+    <h2 class="rotator" id="hero-title"><span class="h-line">I want to see</span> <span class="say" id="say">what costs the most</span></h2>
+    <p class="watch-sub">The same session, with and without tokenhog. Drag the handle to compare.</p>
+    <div class="compare" id="compare">
+      <div class="term hero-term base" id="hero-base" aria-hidden="true"></div>
+      <div class="term hero-term over" id="hero-term" aria-label="Claude Code with TokenHog, a demo session"></div>
+      <span class="cmp-label l">Claude Code</span>
+      <span class="cmp-label r">With TokenHog</span>
+      <div class="handle" id="handle" aria-hidden="true"><span class="grip"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M15 7l5 5-5 5"/></svg></span></div>
+      <input type="range" class="cmp-range" id="cmp-range" min="0" max="100" value="100" aria-label="Slide to compare Claude Code with and without TokenHog">
+    </div>
+    <svg class="arrow" id="arrow" aria-hidden="true"><path class="case" id="arrow-case"/><path class="shaft" id="arrow-path"/><path class="head" id="arrow-head"/></svg>
+  </section>
+
+  <section class="make" id="make" aria-labelledby="make-title">
+    <div class="drift" id="drift" aria-hidden="true"></div>
+    <div class="make-in wrap">
+      <p class="hand" aria-hidden="true"><span id="hand-t">Pick from 14 themes and 11 parts</span><svg viewBox="0 0 80 60"><path d="M4 6 C 40 4, 66 18, 70 52"/><path d="M58 42 L 70 53 L 77 38"/></svg></p>
+      <h2 id="make-title">Make it yours.</h2>
+      <p class="make-sub">Choose a theme and what the line shows. The install command carries your choices.</p>
+      <div class="make-card">
+        <div class="make-preview" id="make-preview"><div class="status" id="make-line"></div></div>
+        <p class="make-note" id="make-note" hidden>Daylight is made for light terminals, so the rest of this page keeps your last dark theme.</p>
+        <div class="ctl"><span class="ctl-k">Theme</span><div class="chips" id="themes" role="group" aria-label="Theme"></div></div>
+        <div class="ctl"><span class="ctl-k">What it shows</span><div class="chips" id="parts" role="group" aria-label="What the line shows"></div></div>
+        <div class="get make-get">
+          <code class="cmd" id="make-cmd"></code>
+          <button class="btn copy" data-copy="make-cmd" type="button">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="install wrap" id="install" aria-labelledby="install-title">
+    <div class="install-copy">
+      <h2 id="install-title">Install in one line.</h2>
+      <div class="tabs" role="tablist" aria-label="How to install">
+        <button role="tab" id="tab-term" aria-selected="true" aria-controls="pane-term">Run it yourself</button>
+        <button role="tab" id="tab-claude" aria-selected="false" aria-controls="pane-claude">Ask Claude to do it</button>
+      </div>
+      <div class="pane" id="pane-term" role="tabpanel" aria-labelledby="tab-term">
+        <pre class="copybox" id="term-text"></pre>
+        <button class="btn copy" data-copy="term-text" type="button">Copy command</button>
+      </div>
+      <div class="pane" id="pane-claude" role="tabpanel" aria-labelledby="tab-claude" hidden>
+        <pre class="copybox" id="claude-text"></pre>
+        <button class="btn copy" data-copy="claude-text" type="button">Copy for Claude</button>
+      </div>
+      <ul class="facts">
+        <li>Your current status line stays. <code>tokenhog uninstall</code> puts it back exactly.</li>
+        <li>Local only. Sends nothing anywhere.</li>
+      </ul>
+    </div>
+    <div class="term install-term" id="install-term" aria-label="What the install prints"></div>
+  </section>
+
+
+
+</main>
+
+<footer class="wrap">
+  <p class="foot-links"><a href="https://github.com/parseai-yt/tokenhog">GitHub</a> · <a href="https://github.com/parseai-yt/tokenhog/blob/main/LICENSE">MIT licence</a> · TokenHog is an independent project, not made by or affiliated with Anthropic. Claude Code is a trademark of Anthropic.</p>
+</footer>
+
+<script src="catalog.js?v=1"></script>
+<script src="render.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
